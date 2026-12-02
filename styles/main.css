@@ -13,6 +13,7 @@
 @import './pages/bibliography.module.css';
 @import './pages/page-sidebar.module.css';
 @import './heat-equation.module.css';
+@import './gray-scott.module.css';
 
 /* Custom media queries for consistent responsive design */
 @custom-media --phone-xs (max-width: 400px);

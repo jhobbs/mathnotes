@@ -46,6 +46,7 @@ const demoRegistry: Record<string, () => Promise<DemoModule>> = {
   'dilution-calculator': () => import('@demos/differential-equations/dilution-calculator'),
   'dilution-visual': () => import('@demos/differential-equations/dilution-visual'),
   'heat-equation': () => import('@demos/differential-equations/heat-equation'),
+  'gray-scott': () => import('@demos/differential-equations/gray-scott'),
   'game-of-life': () => import('@demos/cellular-automata/game-of-life'),
   'elementary-cellular-automata': () => import('@demos/cellular-automata/elementary-cellular-automata'),
   'cross-product': () => import('@demos/linear-algebra/cross-product'),

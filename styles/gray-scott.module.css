@@ -1,0 +1,21 @@
+/* Gray–Scott reaction–diffusion demo */
+
+.gray-scott-stage {
+  display: block;
+  width: 100%;
+}
+
+.gray-scott-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+  cursor: crosshair;
+  touch-action: none; /* dragging on the canvas paints instead of scrolling the page */
+}
+
+.gray-scott-message {
+  padding: var(--space-lg);
+  text-align: center;
+  color: var(--color-text-secondary);
+}
