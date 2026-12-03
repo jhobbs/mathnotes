@@ -24,6 +24,7 @@ export const metadata: DemoMetadata = {
   instructions:
     'Drag on the picture to add activator (right-drag erases). In the parameter map, F rises upward and k ' +
     'rises to the right; the curve is k = √F/2 − F, and clicking a point starts a run with that (F, k). ' +
+    'The F and k sliders change the running pattern\'s feed and kill rates live. ' +
     'Share copies a link that reopens the current run; Full screen fills the screen (Esc to leave).',
 };
 
@@ -57,6 +58,7 @@ class GrayScottDemo {
   private linkSeed: number | null = null;   // gs-seed from the page's link, used for the first run only
   private shareButton?: HTMLButtonElement;
   private fullButton?: HTMLButtonElement;
+  private sliders?: Record<'F' | 'k', { input: HTMLInputElement; label: HTMLElement }>;
   private onFullscreen = (): void => {
     if (this.fullButton) this.fullButton.textContent = this.isFullscreen() ? 'Exit full screen' : 'Full screen';
     this.layout();
@@ -191,6 +193,12 @@ class GrayScottDemo {
     }
     panel.appendChild(createControlRow(row, { wrap: true }));
 
+    // F and k act on the running pattern: no reseed, so you see how it responds
+    const sliderF = this.makeSlider('F', 0, 0.1);
+    const sliderK = this.makeSlider('k', 0.03, 0.075);
+    this.sliders = { F: sliderF, k: sliderK };
+    panel.appendChild(createControlRow([sliderF.row, sliderK.row], { wrap: true }));
+
     this.info = createInfoDisplay('Parameters', '');
     panel.appendChild(createControlRow([this.info.element], { wrap: true }));
 
@@ -291,7 +299,9 @@ class GrayScottDemo {
     if (q.has('gs-F') && q.has('gs-k') && F >= 0 && F <= 0.12 && k >= 0 && k <= 0.1) {
       this.pattern = 'picked';
       this.runPreset = preset;                 // keeps that preset's seeding (Waves' spirals)
-      this.run = { name: preset >= 0 ? PRESETS[preset].name : 'From a link', F, k };
+      const p = preset >= 0 ? PRESETS[preset] : null;
+      const adjusted = p !== null && (Math.abs(p.F - F) > 1e-6 || Math.abs(p.k - k) > 1e-6);
+      this.run = { name: p ? (adjusted ? `${p.name} (adjusted)` : p.name) : 'From a link', F, k };
     }
     const seed = q.get('gs-seed');
     if (seed !== null && /^\d{1,10}$/.test(seed)) this.linkSeed = Number(seed) >>> 0;
@@ -347,10 +357,57 @@ class GrayScottDemo {
     };
   }
 
+  private makeSlider(param: 'F' | 'k', min: number, max: number): { row: HTMLElement; input: HTMLInputElement; label: HTMLElement } {
+    const row = document.createElement('div');
+    row.className = 'demo-slider-container';
+    const label = document.createElement('div');
+    label.className = 'label';
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.className = 'slider';
+    input.min = String(min);
+    input.max = String(max);
+    input.step = '0.0001';
+    input.addEventListener('input', () => this.adjust(param, Number(input.value)));
+    row.append(label, input);
+    return { row, input, label };
+  }
+
+  /** A slider moved: change F or k of the running pattern in place (no reseed). */
+  private adjust(param: 'F' | 'k', value: number): void {
+    if (this.pattern === 'map') return;
+    const base = this.runPreset >= 0 ? PRESETS[this.runPreset].name : 'Custom';
+    this.run = { ...this.run, [param]: value, name: base === 'Custom' ? base : `${base} (adjusted)` };
+    if (this.pattern !== 'picked') {
+      this.pattern = 'picked';
+      this.showPattern();
+    }
+    this.deaths = 0;                  // new parameters get fresh retries if the pattern dies out
+    this.gaveUp = false;
+    this.runStarted = performance.now();
+    this.updateInfo();
+  }
+
+  /** Sliders follow the run; in the parameter map they are disabled (the map sets F and k per point). */
+  private syncSliders(): void {
+    if (!this.sliders) return;
+    const map = this.pattern === 'map';
+    for (const param of ['F', 'k'] as const) {
+      const { input, label } = this.sliders[param];
+      input.disabled = map;
+      if (!map) input.value = String(this.run[param]);
+      const name = param === 'F' ? 'F (feed rate)' : 'k (kill rate)';
+      label.textContent = map ? `${name}: set by the map` : `${name} = ${this.run[param].toFixed(4)}`;
+    }
+  }
+
   private updateInfo(): void {
     if (!this.info) return;
+    this.syncSliders();
     if (this.pattern !== 'map') {
-      let text = `${this.run.name}: F = ${this.run.F.toFixed(4)}, k = ${this.run.k.toFixed(4)}`;
+      const off = this.run.k - saddleNodeK(this.run.F);
+      let text = `${this.run.name}: F = ${this.run.F.toFixed(4)}, k = ${this.run.k.toFixed(4)}`
+        + ` (${off >= 0 ? '+' : ''}${off.toFixed(4)} from the curve k = √F/2 − F)`;
       if (this.gaveUp) text += ' · the pattern dies out at these parameters (press New to try again)';
       else if (this.deaths) text += ` · died out, reseeded (${this.deaths} of ${MAX_RESEEDS})`;
       this.info.update(text);
