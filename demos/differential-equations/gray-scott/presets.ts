@@ -8,7 +8,13 @@ export interface Preset {
   slug: string;   // stable name for links (?gs=coral)
   F: number;
   k: number;
+  seeding?: Seeding;
 }
+
+// 'spots': round seeds (most presets). 'broken-fronts': seeds whose waves can only spread one way, so
+// their free ends curl into spirals; round seeds in an excitable regime like Waves only send out closed
+// rings, which annihilate when they meet, and the run dies out.
+export type Seeding = 'spots' | 'broken-fronts';
 
 // Widely used presets (Pearson 1993, Munafo's xmorphia, and common real-time demos).
 export const PRESETS: Preset[] = [
@@ -22,7 +28,7 @@ export const PRESETS: Preset[] = [
   { name: 'Chaos and holes', slug: 'chaos-and-holes', F: 0.034, k: 0.056 },
   { name: 'Moving spots', slug: 'moving-spots', F: 0.014, k: 0.054 },
   { name: 'Spots and loops', slug: 'spots-and-loops', F: 0.018, k: 0.051 },
-  { name: 'Waves', slug: 'waves', F: 0.014, k: 0.045 },
+  { name: 'Waves', slug: 'waves', F: 0.014, k: 0.045, seeding: 'broken-fronts' },
   { name: 'U-skate world', slug: 'u-skate', F: 0.062, k: 0.06093 },
   { name: 'Pulsating solitons', slug: 'pulsating-solitons', F: 0.025, k: 0.060 },
 ];
@@ -60,17 +66,26 @@ export function mulberry32(seed: number): () => number {
 }
 
 /**
- * u = 0, v = 1 everywhere, with random seed discs (u = 0.5, v = 0.25) and ±1% noise.
+ * u = 0, v = 1 everywhere with ±1% noise, plus random seeds (u = 0.5, v = 0.25).
  * `comps` is 2 (RG texture) or 4 (RGBA fallback); u goes in the first channel, v in the second.
  * `density` scales the number of seeds (the parameter map seeds densely so every region gets a start).
  */
-export function randomState(w: number, h: number, rand: () => number, density: number, comps: number): Float32Array {
+export function randomState(
+  w: number, h: number, rand: () => number, density: number, comps: number, seeding: Seeding = 'spots',
+): Float32Array {
   const data = new Float32Array(w * h * comps);
   for (let i = 0; i < w * h; i++) {
     data[i * comps] = 0.01 * rand();
     data[i * comps + 1] = 1 - 0.01 * rand();
     if (comps === 4) data[i * comps + 3] = 1;
   }
+  if (seeding === 'broken-fronts') brokenFronts(data, w, h, comps, rand, density);
+  else spots(data, w, h, comps, rand, density);
+  return data;
+}
+
+/** Round seed discs. */
+function spots(data: Float32Array, w: number, h: number, comps: number, rand: () => number, density: number): void {
   const n = Math.max(3, Math.round(density * (0.5 + 1.5 * rand()) * (w * h) / (120 * 120)));
   for (let s = 0; s < n; s++) {
     const r = 3 + 6 * rand();
@@ -86,5 +101,38 @@ export function randomState(w: number, h: number, rand: () => number, density: n
       }
     }
   }
-  return data;
+}
+
+/**
+ * Line segments of activator with depleted substrate (u = 0, v = 0.15) along one side: each segment's wave
+ * can only travel away from the depleted side, and its two free ends curl into a pair of spirals.
+ */
+function brokenFronts(
+  data: Float32Array, w: number, h: number, comps: number, rand: () => number, density: number,
+): void {
+  const n = Math.max(3, Math.round(density * (0.75 + 0.5 * rand()) * 6 * (w * h) / (512 * 320)));
+  for (let s = 0; s < n; s++) {
+    const len = 40 + 100 * rand();
+    const cx = rand() * w;
+    const cy = rand() * h;
+    const th = rand() * Math.PI;
+    const dx = Math.cos(th), dy = Math.sin(th);     // along the segment
+    const nx = -dy, ny = dx;                         // across it; the depleted strip is on the + side
+    const reach = len / 2 + 15;
+    for (let y = Math.max(0, Math.floor(cy - reach)); y < Math.min(h, Math.ceil(cy + reach)); y++) {
+      for (let x = Math.max(0, Math.floor(cx - reach)); x < Math.min(w, Math.ceil(cx + reach)); x++) {
+        const px = x - cx, py = y - cy;
+        if (Math.abs(px * dx + py * dy) >= len / 2) continue;
+        const across = px * nx + py * ny;
+        const i = (y * w + x) * comps;
+        if (Math.abs(across) < 2.5) {
+          data[i] = 0.5;
+          data[i + 1] = 0.25;
+        } else if (across > 2.5 && across < 14) {
+          data[i] = 0;
+          data[i + 1] = 0.15;
+        }
+      }
+    }
+  }
 }

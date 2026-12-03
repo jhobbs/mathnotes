@@ -24,7 +24,7 @@ export const metadata: DemoMetadata = {
   instructions:
     'Drag on the picture to add activator (right-drag erases). In the parameter map, F rises upward and k ' +
     'rises to the right; the curve is k = √F/2 − F, and clicking a point starts a run with that (F, k). ' +
-    'Share copies a link that reopens the current run.',
+    'Share copies a link that reopens the current run; Full screen fills the screen (Esc to leave).',
 };
 
 const TARGET_CELLS = 300_000;   // grid resolution follows the canvas: about this many cells
@@ -56,6 +56,11 @@ class GrayScottDemo {
   private runSeed = 0;             // seed of this run's random initial state
   private linkSeed: number | null = null;   // gs-seed from the page's link, used for the first run only
   private shareButton?: HTMLButtonElement;
+  private fullButton?: HTMLButtonElement;
+  private onFullscreen = (): void => {
+    if (this.fullButton) this.fullButton.textContent = this.isFullscreen() ? 'Exit full screen' : 'Full screen';
+    this.layout();
+  };
   private colour: Colour = 'auto';
   private dark: boolean;
 
@@ -116,6 +121,7 @@ class GrayScottDemo {
     this.applyColormap();
     this.layout();                   // allocates the grid and starts the first run
 
+    document.addEventListener('fullscreenchange', this.onFullscreen);
     this.resizeObserver = new ResizeObserver(() => this.layout());
     this.resizeObserver.observe(this.stage);
     this.visibilityObserver = new IntersectionObserver((entries) => {
@@ -178,9 +184,12 @@ class GrayScottDemo {
       if (this.playButton) this.playButton.textContent = this.playing ? 'Pause' : 'Play';
     });
     this.shareButton = createButton('Share', panel, () => this.share());
-    panel.appendChild(
-      createControlRow([patternControl, colourControl, newButton, this.playButton, this.shareButton], { wrap: true }),
-    );
+    const row: HTMLElement[] = [patternControl, colourControl, newButton, this.playButton, this.shareButton];
+    if (document.fullscreenEnabled && typeof this.root.requestFullscreen === 'function') {
+      this.fullButton = createButton('Full screen', panel, () => this.toggleFullscreen());
+      row.push(this.fullButton);
+    }
+    panel.appendChild(createControlRow(row, { wrap: true }));
 
     this.info = createInfoDisplay('Parameters', '');
     panel.appendChild(createControlRow([this.info.element], { wrap: true }));
@@ -227,13 +236,17 @@ class GrayScottDemo {
         k: p.k * (1 + JITTER * (2 * this.rand() - 1)),
       };
     } else if (typeof this.pattern === 'number') {
+      this.runPreset = this.pattern;
       const p = PRESETS[this.pattern];
       this.run = { name: p.name, F: p.F, k: p.k };
-    }
+    } else if (this.pattern === 'map') {
+      this.runPreset = -1;
+    }                                          // 'picked': keeps the preset a link named, or -1 for map picks
     this.runSeed = this.linkSeed ?? ((this.rand() * 2 ** 32) >>> 0);
     this.linkSeed = null;
     const density = this.pattern === 'map' ? 4 : 1;
-    sim.upload(randomState(sim.width, sim.height, mulberry32(this.runSeed), density, sim.comps));
+    const seeding = this.pattern !== 'map' && this.runPreset >= 0 ? PRESETS[this.runPreset].seeding : undefined;
+    sim.upload(randomState(sim.width, sim.height, mulberry32(this.runSeed), density, sim.comps, seeding));
     this.updateInfo();
   }
 
@@ -241,6 +254,7 @@ class GrayScottDemo {
   private runPickedPoint(): void {
     const { F, k } = this.mapPoint(this.pointer.fx, this.pointer.fy);
     this.pattern = 'picked';
+    this.runPreset = -1;
     this.run = { name: 'Picked on the map', F, k };
     this.showPattern();
     this.newRun();
@@ -276,6 +290,7 @@ class GrayScottDemo {
     const k = Number(q.get('gs-k'));
     if (q.has('gs-F') && q.has('gs-k') && F >= 0 && F <= 0.12 && k >= 0 && k <= 0.1) {
       this.pattern = 'picked';
+      this.runPreset = preset;                 // keeps that preset's seeding (Waves' spirals)
       this.run = { name: preset >= 0 ? PRESETS[preset].name : 'From a link', F, k };
     }
     const seed = q.get('gs-seed');
@@ -297,7 +312,7 @@ class GrayScottDemo {
     } else if (typeof this.pattern === 'number') {
       url.searchParams.set('gs', PRESETS[this.pattern].slug);
     } else {
-      if (this.pattern === 'random' && this.runPreset >= 0) url.searchParams.set('gs', PRESETS[this.runPreset].slug);
+      if (this.runPreset >= 0) url.searchParams.set('gs', PRESETS[this.runPreset].slug);
       url.searchParams.set('gs-F', this.run.F.toFixed(5));
       url.searchParams.set('gs-k', this.run.k.toFixed(5));
     }
@@ -353,12 +368,25 @@ class GrayScottDemo {
 
   // ---- layout and input -----------------------------------------------------------------------
 
+  private isFullscreen(): boolean {
+    return document.fullscreenElement === this.root;
+  }
+
+  private toggleFullscreen(): void {
+    if (this.isFullscreen()) void document.exitFullscreen();
+    else this.root.requestFullscreen().catch(() => undefined);
+  }
+
   private layout(): void {
     const sim = this.sim;
     if (!sim) return;
-    const cssW = this.config?.width ?? this.stage.clientWidth;
+    const full = this.isFullscreen();                // full screen: the canvas fills the stage, whatever its shape
+    const cssW = full ? this.stage.clientWidth : this.config?.width ?? this.stage.clientWidth;
     if (!cssW) return;
-    const cssH = this.config?.height ?? Math.round(Math.min(cssW * ASPECT, window.innerHeight * MAX_HEIGHT_FRACTION));
+    const cssH = full
+      ? this.stage.clientHeight
+      : this.config?.height ?? Math.round(Math.min(cssW * ASPECT, window.innerHeight * MAX_HEIGHT_FRACTION));
+    if (!cssH) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.round(cssW * dpr);
     const h = Math.round(cssH * dpr);
@@ -487,6 +515,8 @@ class GrayScottDemo {
     this.resizeObserver?.disconnect();
     this.visibilityObserver?.disconnect();
     this.colorQuery?.removeEventListener('change', this.onColorScheme);
+    document.removeEventListener('fullscreenchange', this.onFullscreen);
+    if (this.isFullscreen()) void document.exitFullscreen();
     this.sim?.dispose();
     this.root?.remove();
   }
