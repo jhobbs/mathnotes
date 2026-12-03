@@ -23,7 +23,8 @@ export const metadata: DemoMetadata = {
     'and a parameter map where every point runs its own feed and kill rates.',
   instructions:
     'Drag on the picture to add activator (right-drag erases). In the parameter map, F rises upward and k ' +
-    'rises to the right; the curve is k = √F/2 − F, and clicking a point starts a run with that (F, k).',
+    'rises to the right; the curve is k = √F/2 − F, and clicking a point starts a run with that (F, k). ' +
+    'Share copies a link that reopens the current run.',
 };
 
 const TARGET_CELLS = 300_000;   // grid resolution follows the canvas: about this many cells
@@ -51,6 +52,10 @@ class GrayScottDemo {
   private rand = mulberry32((Math.random() * 2 ** 32) >>> 0);
   private pattern: Pattern = 'random';
   private run = { name: '', F: 0.0545, k: 0.062 };
+  private runPreset = -1;          // the preset a random run came from (for its shared link)
+  private runSeed = 0;             // seed of this run's random initial state
+  private linkSeed: number | null = null;   // gs-seed from the page's link, used for the first run only
+  private shareButton?: HTMLButtonElement;
   private colour: Colour = 'auto';
   private dark: boolean;
 
@@ -106,10 +111,10 @@ class GrayScottDemo {
     }
     this.sim = sim;
 
+    this.readLink();
     this.buildControls();
     this.applyColormap();
-    this.layout();
-    this.newRun();
+    this.layout();                   // allocates the grid and starts the first run
 
     this.resizeObserver = new ResizeObserver(() => this.layout());
     this.resizeObserver.observe(this.stage);
@@ -149,6 +154,7 @@ class GrayScottDemo {
       this.newRun();
     });
     this.patternSelect = patternControl.querySelector('select') ?? undefined;
+    this.showPattern();
 
     const colourControl = createSelect<Colour>(
       'Colours',
@@ -159,7 +165,7 @@ class GrayScottDemo {
         { value: 'inferno', label: 'Inferno' },
         { value: 'ink', label: 'Ink on paper' },
       ],
-      'auto',
+      this.colour,
       (value) => {
         this.colour = value;
         this.applyColormap();
@@ -171,7 +177,10 @@ class GrayScottDemo {
       this.playing = !this.playing;
       if (this.playButton) this.playButton.textContent = this.playing ? 'Pause' : 'Play';
     });
-    panel.appendChild(createControlRow([patternControl, colourControl, newButton, this.playButton], { wrap: true }));
+    this.shareButton = createButton('Share', panel, () => this.share());
+    panel.appendChild(
+      createControlRow([patternControl, colourControl, newButton, this.playButton, this.shareButton], { wrap: true }),
+    );
 
     this.info = createInfoDisplay('Parameters', '');
     panel.appendChild(createControlRow([this.info.element], { wrap: true }));
@@ -210,7 +219,8 @@ class GrayScottDemo {
     }
     this.runStarted = performance.now();
     if (this.pattern === 'random') {
-      const p = PRESETS[Math.floor(this.rand() * PRESETS.length)];
+      this.runPreset = Math.floor(this.rand() * PRESETS.length);
+      const p = PRESETS[this.runPreset];
       this.run = {
         name: p.name,
         F: p.F * (1 + JITTER * (2 * this.rand() - 1)),
@@ -220,8 +230,10 @@ class GrayScottDemo {
       const p = PRESETS[this.pattern];
       this.run = { name: p.name, F: p.F, k: p.k };
     }
+    this.runSeed = this.linkSeed ?? ((this.rand() * 2 ** 32) >>> 0);
+    this.linkSeed = null;
     const density = this.pattern === 'map' ? 4 : 1;
-    sim.upload(randomState(sim.width, sim.height, this.rand, density, sim.comps));
+    sim.upload(randomState(sim.width, sim.height, mulberry32(this.runSeed), density, sim.comps));
     this.updateInfo();
   }
 
@@ -230,17 +242,87 @@ class GrayScottDemo {
     const { F, k } = this.mapPoint(this.pointer.fx, this.pointer.fy);
     this.pattern = 'picked';
     this.run = { name: 'Picked on the map', F, k };
-    if (this.patternSelect) {
-      let opt = this.patternSelect.querySelector<HTMLOptionElement>('option[value="picked"]');
-      if (!opt) {
-        opt = document.createElement('option');
-        opt.value = 'picked';
-        opt.textContent = 'Picked on the map';
-        this.patternSelect.appendChild(opt);
-      }
-      this.patternSelect.value = 'picked';
-    }
+    this.showPattern();
     this.newRun();
+  }
+
+  /** Points the pattern menu at the current choice; custom (F, k) runs get a 'Custom (F, k)' entry. */
+  private showPattern(): void {
+    const select = this.patternSelect;
+    if (!select) return;
+    if (this.pattern === 'picked' && !select.querySelector('option[value="picked"]')) {
+      const opt = document.createElement('option');
+      opt.value = 'picked';
+      opt.textContent = 'Custom (F, k)';
+      select.appendChild(opt);
+    }
+    select.value = String(this.pattern);
+  }
+
+  // ---- links ----------------------------------------------------------------------------------
+  //   ?gs=coral            a preset by slug, or gs=map / gs=random
+  //   ?gs-F=…&gs-k=…       exact parameters (with gs=<slug> naming the preset they came from)
+  //   ?gs-seed=…           the random initial state of the first run (same canvas size -> same start)
+  //   ?gs-colours=viridis  colour map
+  // The gs prefix keeps clear of other demos' parameters on the same page.
+
+  private readLink(): void {
+    const q = new URLSearchParams(window.location.search);
+    const gs = q.get('gs');
+    const preset = PRESETS.findIndex((p) => p.slug === gs);
+    if (gs === 'map' || gs === 'random') this.pattern = gs;
+    else if (preset >= 0) this.pattern = preset;
+    const F = Number(q.get('gs-F'));
+    const k = Number(q.get('gs-k'));
+    if (q.has('gs-F') && q.has('gs-k') && F >= 0 && F <= 0.12 && k >= 0 && k <= 0.1) {
+      this.pattern = 'picked';
+      this.run = { name: preset >= 0 ? PRESETS[preset].name : 'From a link', F, k };
+    }
+    const seed = q.get('gs-seed');
+    if (seed !== null && /^\d{1,10}$/.test(seed)) this.linkSeed = Number(seed) >>> 0;
+    const colours = q.get('gs-colours');
+    if (colours === 'magma' || colours === 'viridis' || colours === 'inferno' || colours === 'ink') {
+      this.colour = colours;
+    }
+  }
+
+  /** A link to the current page that reopens what is on screen. */
+  private shareLink(): string {
+    const url = new URL(window.location.href);
+    for (const key of [...url.searchParams.keys()]) {
+      if (key === 'gs' || key.startsWith('gs-')) url.searchParams.delete(key);
+    }
+    if (this.pattern === 'map') {
+      url.searchParams.set('gs', 'map');
+    } else if (typeof this.pattern === 'number') {
+      url.searchParams.set('gs', PRESETS[this.pattern].slug);
+    } else {
+      if (this.pattern === 'random' && this.runPreset >= 0) url.searchParams.set('gs', PRESETS[this.runPreset].slug);
+      url.searchParams.set('gs-F', this.run.F.toFixed(5));
+      url.searchParams.set('gs-k', this.run.k.toFixed(5));
+    }
+    url.searchParams.set('gs-seed', String(this.runSeed));
+    if (this.colour !== 'auto') url.searchParams.set('gs-colours', this.colour);
+    return url.toString();
+  }
+
+  private share(): void {
+    const link = this.shareLink();
+    const flash = (text: string): void => {
+      if (!this.shareButton) return;
+      this.shareButton.textContent = text;
+      setTimeout(() => { if (this.shareButton) this.shareButton.textContent = 'Share'; }, 1500);
+    };
+    // The clipboard needs a secure context; elsewhere the link goes into the address bar.
+    const toAddressBar = (): void => {
+      window.history.replaceState(window.history.state, '', link);
+      flash('Link in address bar');
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(link).then(() => flash('Copied!'), toAddressBar);
+    } else {
+      toAddressBar();
+    }
   }
 
   private mapPoint(fx: number, fy: number): { F: number; k: number } {

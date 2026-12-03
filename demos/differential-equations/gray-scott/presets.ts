@@ -5,25 +5,26 @@
 
 export interface Preset {
   name: string;
+  slug: string;   // stable name for links (?gs=coral)
   F: number;
   k: number;
 }
 
 // Widely used presets (Pearson 1993, Munafo's xmorphia, and common real-time demos).
 export const PRESETS: Preset[] = [
-  { name: 'Coral', F: 0.0545, k: 0.062 },
-  { name: 'Mitosis (spots)', F: 0.0367, k: 0.0649 },
-  { name: 'Solitons', F: 0.030, k: 0.062 },
-  { name: 'Mazes', F: 0.029, k: 0.057 },
-  { name: 'Worms', F: 0.078, k: 0.061 },
-  { name: 'Holes', F: 0.039, k: 0.058 },
-  { name: 'Chaos', F: 0.026, k: 0.051 },
-  { name: 'Chaos and holes', F: 0.034, k: 0.056 },
-  { name: 'Moving spots', F: 0.014, k: 0.054 },
-  { name: 'Spots and loops', F: 0.018, k: 0.051 },
-  { name: 'Waves', F: 0.014, k: 0.045 },
-  { name: 'U-skate world', F: 0.062, k: 0.06093 },
-  { name: 'Pulsating solitons', F: 0.025, k: 0.060 },
+  { name: 'Coral', slug: 'coral', F: 0.0545, k: 0.062 },
+  { name: 'Mitosis (spots)', slug: 'mitosis', F: 0.0367, k: 0.0649 },
+  { name: 'Solitons', slug: 'solitons', F: 0.030, k: 0.062 },
+  { name: 'Mazes', slug: 'mazes', F: 0.029, k: 0.057 },
+  { name: 'Worms', slug: 'worms', F: 0.078, k: 0.061 },
+  { name: 'Holes', slug: 'holes', F: 0.039, k: 0.058 },
+  { name: 'Chaos', slug: 'chaos', F: 0.026, k: 0.051 },
+  { name: 'Chaos and holes', slug: 'chaos-and-holes', F: 0.034, k: 0.056 },
+  { name: 'Moving spots', slug: 'moving-spots', F: 0.014, k: 0.054 },
+  { name: 'Spots and loops', slug: 'spots-and-loops', F: 0.018, k: 0.051 },
+  { name: 'Waves', slug: 'waves', F: 0.014, k: 0.045 },
+  { name: 'U-skate world', slug: 'u-skate', F: 0.062, k: 0.06093 },
+  { name: 'Pulsating solitons', slug: 'pulsating-solitons', F: 0.025, k: 0.060 },
 ];
 
 // Parameter map: F rises bottom → top, k rises left → right.
